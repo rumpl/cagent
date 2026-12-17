@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP Apps chat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">◆</span> MCP Apps chat <span class="tag">experimental</span></div>
+  <span id="session">connecting…</span>
+  <button id="new-session" type="button" class="secondary">New session</button>
+</header>
+<p id="apps-note" class="note"></p>
+<main id="log"></main>
+<form id="composer">
+  <div id="contexts"></div>
+  <div class="box">
+    <textarea id="input" rows="1" placeholder="Message the agent…"></textarea>
+    <button id="stop" type="button" class="secondary" title="Stop" disabled>■</button>
+    <button id="send" class="primary" title="Send">↑</button>
+  </div>
+  <div class="hint">Enter to send · Shift+Enter for a new line</div>
+</form>
+<script type="module" src="chat.js"></script>
+</body>
+</html>

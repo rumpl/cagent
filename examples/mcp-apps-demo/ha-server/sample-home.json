@@ -1,0 +1,29 @@
+{
+  "areas": [
+    { "id": "living_room", "name": "Living room", "icon": "sofa" },
+    { "id": "kitchen", "name": "Kitchen", "icon": "utensils" },
+    { "id": "bedroom", "name": "Bedroom", "icon": "bed" },
+    { "id": "office", "name": "Office", "icon": "monitor" },
+    { "id": "outdoor", "name": "Outdoor", "icon": "cloud-sun" }
+  ],
+  "entities": [
+    { "entity_id": "light.living_room_ceiling", "domain": "light", "friendly_name": "Ceiling light", "area_id": "living_room", "state": "on", "attributes": { "brightness": 70 } },
+    { "entity_id": "light.living_room_floor_lamp", "domain": "light", "friendly_name": "Floor lamp", "area_id": "living_room", "state": "off", "attributes": { "brightness": 0 } },
+    { "entity_id": "climate.living_room_thermostat", "domain": "climate", "friendly_name": "Thermostat", "area_id": "living_room", "state": "heat", "attributes": { "current_temperature": 20.6, "target_temperature": 21.0, "humidity": 46, "hvac_modes": ["off", "heat", "auto"], "min_temp": 5, "max_temp": 28, "unit_of_measurement": "°C" } },
+    { "entity_id": "media_player.living_room_speaker", "domain": "media_player", "friendly_name": "Speaker", "area_id": "living_room", "state": "playing", "attributes": { "media_title": "Morning Jazz", "media_artist": "Sample Radio", "volume_level": 0.35 } },
+    { "entity_id": "light.kitchen_ceiling", "domain": "light", "friendly_name": "Kitchen ceiling light", "area_id": "kitchen", "state": "on", "attributes": { "brightness": 100 } },
+    { "entity_id": "switch.kitchen_coffee_machine", "domain": "switch", "friendly_name": "Coffee machine", "area_id": "kitchen", "state": "off", "attributes": {} },
+    { "entity_id": "sensor.kitchen_temperature", "domain": "sensor", "friendly_name": "Temperature", "area_id": "kitchen", "state": "21.8", "attributes": { "unit_of_measurement": "°C", "device_class": "temperature" } },
+    { "entity_id": "binary_sensor.kitchen_window", "domain": "binary_sensor", "friendly_name": "Window", "area_id": "kitchen", "state": "off", "attributes": { "device_class": "window" } },
+    { "entity_id": "light.bedroom_bedside", "domain": "light", "friendly_name": "Bedside lamp", "area_id": "bedroom", "state": "off", "attributes": { "brightness": 0 } },
+    { "entity_id": "climate.bedroom_radiator", "domain": "climate", "friendly_name": "Radiator", "area_id": "bedroom", "state": "auto", "attributes": { "current_temperature": 18.9, "target_temperature": 18.5, "humidity": 52, "hvac_modes": ["off", "heat", "auto"], "unit_of_measurement": "°C" } },
+    { "entity_id": "sensor.bedroom_humidity", "domain": "sensor", "friendly_name": "Humidity", "area_id": "bedroom", "state": "52", "attributes": { "unit_of_measurement": "%", "device_class": "humidity" } },
+    { "entity_id": "light.office_desk", "domain": "light", "friendly_name": "Desk lamp", "area_id": "office", "state": "on", "attributes": { "brightness": 45 } },
+    { "entity_id": "switch.office_monitor", "domain": "switch", "friendly_name": "Monitor plug", "area_id": "office", "state": "on", "attributes": {} },
+    { "entity_id": "sensor.office_co2", "domain": "sensor", "friendly_name": "CO₂", "area_id": "office", "state": "640", "attributes": { "unit_of_measurement": "ppm", "device_class": "carbon_dioxide" } },
+    { "entity_id": "sensor.office_power", "domain": "sensor", "friendly_name": "Desk power", "area_id": "office", "state": "86", "attributes": { "unit_of_measurement": "W", "device_class": "power" } },
+    { "entity_id": "weather.home", "domain": "weather", "friendly_name": "Forecast", "area_id": "outdoor", "state": "partlycloudy", "attributes": { "temperature": 7.5, "humidity": 81, "wind_speed": 14, "temperature_unit": "°C" } },
+    { "entity_id": "binary_sensor.front_door", "domain": "binary_sensor", "friendly_name": "Front door", "area_id": "outdoor", "state": "off", "attributes": { "device_class": "door" } },
+    { "entity_id": "device_tracker.sample_phone", "domain": "device_tracker", "friendly_name": "Phone", "area_id": null, "state": "home", "attributes": {} }
+  ]
+}

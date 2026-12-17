@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Todo board</title>
+<style>
+  /* Host theme variables (SEP-1865 hostContext.styles) with standalone fallbacks. */
+  :root {
+    color-scheme: light dark;
+    --bg: var(--color-background-primary, light-dark(#ffffff, #171a21));
+    --bg-2: var(--color-background-secondary, light-dark(#f4f5f7, #1f232c));
+    --text: var(--color-text-primary, light-dark(#111827, #e6e8ec));
+    --muted: var(--color-text-secondary, light-dark(#6b7280, #9aa1ad));
+    --border: var(--color-border-primary, light-dark(#e5e7eb, #2c313c));
+    --accent: var(--color-text-info, light-dark(#4f46e5, #818cf8));
+    --on-accent: var(--color-text-inverse, light-dark(#ffffff, #0f1115));
+    --radius: var(--border-radius-md, 8px);
+    font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  #count { display: flex; gap: 6px; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg-2); color: var(--muted); }
+  .badge.open { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+  ul { list-style: none; padding: 0; margin: 0 0 12px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  li { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--border); transition: background .12s; }
+  li:first-child { border-top: 0; }
+  li:not(.empty):hover { background: var(--bg-2); }
+  li span { flex: 1; }
+  li.done span { text-decoration: line-through; color: var(--muted); }
+  li.empty { justify-content: center; flex-direction: column; gap: 2px; padding: 22px 12px; color: var(--muted); }
+  li.empty strong { color: var(--text); font-weight: 600; }
+  input[type=checkbox] {
+    appearance: none; margin: 0; width: 18px; height: 18px; flex: none; cursor: pointer;
+    border: 1.5px solid var(--border); border-radius: 5px; background: var(--bg); display: grid; place-content: center;
+    transition: background .12s, border-color .12s;
+  }
+  input[type=checkbox]:hover { border-color: var(--accent); }
+  input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+  input[type=checkbox]:checked::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: 2px solid var(--on-accent); border-top: 0; border-right: 0; transform: rotate(-45deg); }
+  form { display: flex; gap: 8px; }
+  input[type=text] {
+    flex: 1; font: inherit; color: inherit; padding: 7px 10px; border: 1px solid var(--border);
+    border-radius: var(--radius); background: var(--bg);
+  }
+  input[type=text]:focus, button:focus-visible, input[type=checkbox]:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
+  button {
+    font: inherit; font-weight: 500; cursor: pointer; padding: 7px 12px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--bg); color: var(--text); transition: background .12s, border-color .12s;
+  }
+  button:hover { background: var(--bg-2); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .actions .spacer { flex: 1; }
+  #status { font-size: 12px; color: var(--muted); margin-top: 10px; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Todo board</h1>
+  <div id="count"></div>
+</header>
+<ul id="list"><li class="empty">Waiting for tool result…</li></ul>
+<form id="add">
+  <input type="text" id="title" placeholder="Add a todo…" required>
+  <button class="primary">Add</button>
+</form>
+<div class="actions">
+  <button id="clear" title="App-only tool, hidden from the model">Clear done</button>
+  <span class="spacer"></span>
+  <button id="ask">Ask the agent to prioritize</button>
+</div>
+<div id="status"></div>
+
+<script type="module">
+// Hand-rolled MCP Apps bridge: JSON-RPC 2.0 over postMessage with the host.
+// The official @modelcontextprotocol/ext-apps `App` class wraps the same messages.
+const PROTOCOL_VERSION = "2026-01-26";
+const pending = new Map();
+let nextId = 1;
+let todos = [];
+
+const $ = (id) => document.getElementById(id);
+const status = (text) => ($("status").textContent = text);
+
+function send(msg) {
+  window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+}
+
+function request(method, params) {
+  const id = nextId++;
+  send({ id, method, params });
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
+
+const notify = (method, params) => send({ method, params });
+
+const notifications = {
+  "ui/notifications/tool-input": ({ arguments: args }) => status(`Tool called with ${JSON.stringify(args ?? {})}`),
+  "ui/notifications/tool-input-partial": () => status("Receiving tool input…"),
+  "ui/notifications/tool-result": (result) => render(result),
+  "ui/notifications/tool-cancelled": ({ reason }) => status(`Tool cancelled: ${reason ?? "unknown"}`),
+  "ui/notifications/host-context-changed": (ctx) => applyHostContext(ctx),
+};
+
+const requests = {
+  "ui/resource-teardown": () => ({}),
+  ping: () => ({}),
+};
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) return;
+  const msg = event.data;
+  if (msg?.jsonrpc !== "2.0") return;
+
+  if (msg.id !== undefined && !msg.method) {
+    const p = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) p?.reject(new Error(msg.error.message));
+    else p?.resolve(msg.result);
+  } else if (msg.id !== undefined) {
+    const handler = requests[msg.method];
+    if (handler) send({ id: msg.id, result: handler(msg.params) });
+    else send({ id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } });
+  } else {
+    notifications[msg.method]?.(msg.params ?? {});
+  }
+});
+
+function applyHostContext(ctx) {
+  if (ctx.theme) document.documentElement.style.colorScheme = ctx.theme;
+  for (const [name, value] of Object.entries(ctx.styles?.variables ?? {})) {
+    if (value) document.documentElement.style.setProperty(name, value);
+  }
+}
+
+function render(result) {
+  if (result.isError) return status(result.content?.[0]?.text ?? "Tool error");
+  todos = result.structuredContent?.todos ?? todos;
+  const list = $("list");
+  list.replaceChildren(...todos.map((todo) => {
+    const li = document.createElement("li");
+    li.className = todo.done ? "done" : "";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = todo.done;
+    box.onchange = () => callTool("set_todo_done", { id: todo.id, done: box.checked });
+    const label = document.createElement("span");
+    label.textContent = todo.title;
+    li.append(box, label);
+    return li;
+  }));
+  if (todos.length === 0) list.innerHTML = '<li class="empty"><strong>All clear</strong>Nothing left to do.</li>';
+  const open = todos.filter((t) => !t.done).length;
+  $("count").innerHTML = `<span class="badge open">${open} open</span><span class="badge">${todos.length - open} done</span>`;
+}
+
+// UI interactions go through the host to the server (tools/call), then the
+// board is shared with the model via ui/update-model-context.
+async function callTool(name, args) {
+  try {
+    status(`Calling ${name}…`);
+    const result = await request("tools/call", { name, arguments: args });
+    render(result);
+    status(result.content?.[0]?.text?.split("\n")[0] ?? "");
+    await request("ui/update-model-context", {
+      content: [{ type: "text", text: `The user updated the todo board in the UI:\n${result.content?.[0]?.text ?? ""}` }],
+      structuredContent: { todos },
+    }).catch(() => {});
+  } catch (err) {
+    status(`${name} failed: ${err.message}`);
+  }
+}
+
+$("add").onsubmit = (e) => {
+  e.preventDefault();
+  const title = $("title").value.trim();
+  if (!title) return;
+  $("title").value = "";
+  callTool("add_todo", { title });
+};
+$("clear").onclick = () => callTool("clear_done_todos", {});
+$("ask").onclick = async () => {
+  const open = todos.filter((t) => !t.done).map((t) => `- ${t.title}`).join("\n");
+  try {
+    await request("ui/message", {
+      role: "user",
+      content: [{ type: "text", text: `Help me prioritize my open todos:\n${open}` }],
+    });
+    status("Sent to the agent");
+  } catch (err) {
+    status(`Message rejected: ${err.message}`);
+  }
+};
+
+const init = await request("ui/initialize", {
+  appInfo: { name: "todo-board", version: "1.0.0" },
+  appCapabilities: { availableDisplayModes: ["inline"] },
+  protocolVersion: PROTOCOL_VERSION,
+});
+applyHostContext(init.hostContext ?? {});
+notify("ui/notifications/initialized", {});
+
+let lastSize = "";
+new ResizeObserver(() => {
+  const html = document.documentElement;
+  const original = html.style.height;
+  html.style.height = "max-content";
+  const height = Math.ceil(html.getBoundingClientRect().height);
+  html.style.height = original;
+  const width = Math.ceil(window.innerWidth);
+  if (`${width}x${height}` === lastSize) return;
+  lastSize = `${width}x${height}`;
+  notify("ui/notifications/size-changed", { width, height });
+}).observe(document.body);
+</script>
+</body>
+</html>

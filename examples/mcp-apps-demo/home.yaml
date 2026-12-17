@@ -1,0 +1,73 @@
+# MCP Apps home demo: a live home dashboard and an agent-drawn canvas.
+#
+# ha-server/ is an MCP Apps server that is itself a client of your home
+# automation MCP server (HA_MCP_URL, default http://127.0.0.1:8123/mcp; set
+# HA_TOKEN if it needs a bearer token). Reads, refreshes and custom views are
+# auto-approved; device actions are real and ask for approval. For one-click
+# control without prompts, run home-no-prompts.yaml instead.
+# canvas-server/ has no home access at all.
+#
+# Try it with made-up devices first:
+#   PORT=8124 node ha-server/mock-ha.js
+#   HA_MCP_URL=http://127.0.0.1:8124/mcp docker-agent serve api home.yaml
+#   node chat-ui/serve.js
+#
+# Requires settings.experimental.mcp_apps: true in the user config.
+
+agents:
+  root:
+    model: anthropic/claude-sonnet-5-5
+    description: Home dashboard and canvas MCP Apps demo
+    welcome_message: |
+      🏠 Home demo
+
+      - *"Show my home"* — live dashboard with every room
+      - *"Which lights are on?"*
+      - *"Make me a widget that counts down to Friday 18:00"*
+    instruction: |
+      You help the user see and control their home, and you design great
+      dashboards for it.
+
+      - To show the home or answer questions about devices, call `show_home`
+        (optionally with `areas` and/or `types`: lights, switches, climate,
+        sensors, media, weather, devices). Its text result lists every device
+        with ID, type, state and readings. Answer from it; never invent devices.
+      - When asked for a nicer, custom or focused view, call `show_home` first
+        if you don't have current data, then call `render_home_view` with a
+        title and `html` that builds the layout from the devices that actually
+        exist. Use the preloaded design kit (see the tool description): build
+        inside `Home.onUpdate(...)`, reuse `HK.deviceCard` for working
+        controls, and add your own hero, grouping, emphasis and styling. Keep
+        it self-contained (no network or external assets).
+      - The user controls devices in the dashboard. Your only control tool is
+        `turn_off_room_lights`; use it only when asked.
+      - For widgets unrelated to the home, use `render_canvas` (it has no home
+        access).
+
+      After a tool call, say in a sentence or two what the user sees.
+    toolsets:
+      - type: mcp
+        command: node
+        args: ["ha-server/server.js"]
+      - type: mcp
+        command: node
+        args: ["canvas-server/server.js"]
+
+permissions:
+  allow:
+    - show_home
+    - refresh_home
+    - render_home_view
+    - render_canvas
+
+flavors:
+  # One-click control: also auto-approve device actions (real devices, no prompt).
+  #   docker-agent serve api home.yaml --flavor no-prompts
+  no-prompts:
+    permissions:
+      allow+:
+        - set_light
+        - set_switch
+        - set_climate
+        - media_play_pause
+        - turn_off_room_lights

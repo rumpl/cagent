@@ -1,0 +1,21 @@
+{
+  "name": "mcp-apps-demo",
+  "private": true,
+  "type": "module",
+  "description": "Test setup for MCP Apps (SEP-1865) in Docker Agent: a custom todo app server and a protocol checker",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "todo": "node todo-server/server.js --stdio",
+    "todo:http": "node todo-server/server.js",
+    "verify": "node scripts/verify.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/ext-apps": "2.1.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canvas</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: var(--color-background-primary, light-dark(#ffffff, #171a21));
+    --text: var(--color-text-primary, light-dark(#111827, #e6e8ec));
+    --muted: var(--color-text-secondary, light-dark(#6b7280, #9aa1ad));
+    --border: var(--color-border-primary, light-dark(#e5e7eb, #2c313c));
+    font: 14px/1.4 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  }
+  body { margin: 0; padding: 12px 14px 14px; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  header span { font-size: 11px; color: var(--muted); }
+  iframe { display: block; width: 100%; height: 360px; border: 1px solid var(--border); border-radius: 8px; background: transparent; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<header><h1 id="title">Canvas</h1><span>agent-generated · sandboxed · no network</span></header>
+<div id="stage"><div class="empty">Waiting for the agent's HTML…</div></div>
+
+<script type="module">
+// Minimal MCP Apps bridge (see todo-server/app.html): handshake, tool input,
+// size changes. The generated HTML gets its own sandboxed iframe with scripts
+// but no same-origin access, and inherits this page's no-network CSP.
+let nextId = 1;
+const pending = new Map();
+const send = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+const request = (method, params) => {
+  const id = nextId++;
+  send({ id, method, params });
+  return new Promise((resolve) => pending.set(id, resolve));
+};
+
+function show({ title, html, height = 360 }) {
+  if (typeof html !== "string") return;
+  document.getElementById("title").textContent = title || "Canvas";
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.style.height = `${Math.min(Math.max(Number(height) || 360, 80), 1200)}px`;
+  // Default theme-aware base styles; the generated HTML can override them.
+  const theme = document.documentElement.style.colorScheme || "light dark";
+  frame.srcdoc = `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:${theme};font:14px/1.45 system-ui,sans-serif}body{margin:12px}</style>${html}`;
+  document.getElementById("stage").replaceChildren(frame);
+}
+
+window.addEventListener("message", ({ source, data: msg }) => {
+  if (source !== window.parent || msg?.jsonrpc !== "2.0") return;
+  if (msg.id !== undefined && !msg.method) {
+    pending.get(msg.id)?.(msg.result);
+    pending.delete(msg.id);
+  } else if (msg.id !== undefined) {
+    send({ id: msg.id, ...(msg.method === "ping" || msg.method === "ui/resource-teardown" ? { result: {} } : { error: { code: -32601, message: "Method not found" } }) });
+  } else if (msg.method === "ui/notifications/tool-input") {
+    show(msg.params.arguments ?? {});
+  } else if (msg.method === "ui/notifications/host-context-changed" && msg.params.theme) {
+    document.documentElement.style.colorScheme = msg.params.theme;
+  }
+});
+
+const init = await request("ui/initialize", {
+  appInfo: { name: "canvas", version: "1.0.0" },
+  appCapabilities: { availableDisplayModes: ["inline"] },
+  protocolVersion: "2026-01-26",
+});
+const ctx = init?.hostContext ?? {};
+if (ctx.theme) document.documentElement.style.colorScheme = ctx.theme;
+for (const [k, v] of Object.entries(ctx.styles?.variables ?? {})) if (v) document.documentElement.style.setProperty(k, v);
+send({ method: "ui/notifications/initialized", params: {} });
+
+new ResizeObserver(() => {
+  const html = document.documentElement;
+  const original = html.style.height;
+  html.style.height = "max-content";
+  const height = Math.ceil(html.getBoundingClientRect().height);
+  html.style.height = original;
+  send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(innerWidth), height } });
+}).observe(document.body);
+</script>
+</body>
+</html>

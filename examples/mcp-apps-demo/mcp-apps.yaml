@@ -1,0 +1,74 @@
+# MCP Apps (SEP-1865) test agent.
+#
+# Wires one custom MCP Apps server (todo board, ./todo-server) and two
+# published ones from the official ext-apps examples. With MCP Apps enabled,
+# each UI-linked tool call renders its `ui://` app in the chat UI (chat-ui/);
+# otherwise the tools work as plain text tools.
+#
+# MCP Apps is enabled in the user config (~/.config/cagent/config.yaml), not
+# here: settings.experimental.mcp_apps: true. See README.md.
+#
+# Run from this directory (the todo server path is relative):
+#   npm install
+#   /path/to/implementation/bin/docker-agent serve api mcp-apps.yaml
+#   node chat-ui/serve.js    # then open http://127.0.0.1:8090
+
+agents:
+  root:
+    model: anthropic/claude-sonnet-5-5
+    description: Test agent for MCP Apps interactive UIs
+    welcome_message: |
+      🧩 MCP Apps test agent
+
+      - *"Show my todo board"* — custom todo app (clicks call back into the server)
+      - *"Open the budget allocator"* — budget sliders and chart
+      - *"Show me a live system monitor"* — CPU/memory dashboard that polls
+    instruction: |
+      You are testing MCP Apps: some tools render an interactive UI next to
+      their result. Prefer those tools so the user sees the UI.
+
+      - Todos: call `show_todos` whenever the user asks about their todos,
+        and use `add_todo` / `set_todo_done` to change them. Each of these
+        renders the todo board; the user can also edit the board directly,
+        and those edits may be reported back to you as context.
+      - Budgets: call `get-budget-data` to open the interactive budget
+        allocator.
+      - System status: call `get-system-info` to open the live system
+        monitor.
+
+      After an app tool call, briefly say what the UI shows and what the user
+      can do in it. Don't dump the raw tool output.
+    toolsets:
+      - type: mcp
+        command: node
+        args: ["todo-server/server.js", "--stdio"]
+      - type: mcp
+        command: npx
+        args: ["-y", "@modelcontextprotocol/server-budget-allocator@2.1.0", "--stdio"]
+      - type: mcp
+        command: npx
+        args: ["-y", "@modelcontextprotocol/server-system-monitor@2.1.0", "--stdio"]
+      # Optional: needs internet (CesiumJS + OpenStreetMap tiles). Useful for
+      # testing CSP, since its UI resource declares connect/resource domains.
+      # Won't start in the chat UI yet: CesiumJS also needs eval and blob
+      # workers, which the spec's CSP mapping doesn't allow.
+      # - type: mcp
+      #   command: npx
+      #   args: ["-y", "@modelcontextprotocol/server-map@2.1.0", "--stdio"]
+
+flavors:
+  # Use one long-running todo server over HTTP instead of a stdio process per
+  # session, so every session (and the reference host) sees the same todos:
+  #   PORT=3101 node todo-server/server.js
+  #   docker-agent serve api mcp-apps.yaml --flavor shared-todo
+  shared-todo:
+    agents:
+      root:
+        toolsets-:
+          - command: node
+        toolsets+:
+          - type: mcp
+            allow_private_ips: true # loopback
+            remote:
+              url: http://127.0.0.1:3101/mcp
+              transport_type: streamable

@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<style>
+  /* Shell: hosts one nested, sandboxed view (built-in dashboard or agent-written). */
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  iframe#view { display: block; width: 100%; height: 240px; border: 0; background: transparent; overflow: hidden; }
+  #boot { padding: 24px; font: 14px system-ui, sans-serif; color: #888; }
+</style>
+<!-- Design kit CSS, injected into every view. -->
+<style id="kit-css" media="not all">
+:root {
+  color-scheme: light dark;
+  --hk-bg: light-dark(#ffffff, #171a21);
+  --hk-card: light-dark(#f6f7f9, #1f232c);
+  --hk-card-2: light-dark(#eceef2, #262b35);
+  --hk-text: light-dark(#111827, #eef0f3);
+  --hk-muted: light-dark(#6b7280, #9aa1ad);
+  --hk-border: light-dark(#e5e7eb, #2c313c);
+  --hk-accent: light-dark(#4f46e5, #818cf8);
+  --hk-warm: light-dark(#f59e0b, #fbbf24);
+  --hk-warm-glow: light-dark(rgb(245 158 11 / .35), rgb(251 191 36 / .28));
+  --hk-cool: light-dark(#0ea5e9, #38bdf8);
+  --hk-ok: light-dark(#16a34a, #4ade80);
+  --hk-alert: light-dark(#ea580c, #fb923c);
+  --hk-radius: 16px;
+  --hk-shadow: 0 1px 2px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .35)), 0 6px 20px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .25));
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { overflow: hidden; max-width: 100%; }
+body { margin: 0; padding: 18px; background: var(--hk-bg); color: var(--hk-text); overflow-wrap: anywhere; }
+img, svg, canvas, video, table, pre { max-width: 100%; }
+[class*="chips"], [class*="tags"], [class*="network"], [class*="list"] { flex-wrap: wrap; }
+svg.hk-svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
+button { font: inherit; color: inherit; }
+
+/* Hero / summary */
+.hk-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.hk-hero h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.hk-hero p { margin: 2px 0 0; color: var(--hk-muted); font-size: 13px; }
+.hk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.hk-stat { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--hk-radius); background: var(--hk-card); }
+.hk-stat .hk-icon { width: 36px; height: 36px; font-size: 18px; }
+.hk-stat b { display: block; font-size: 19px; font-weight: 650; }
+.hk-stat span { font-size: 12px; color: var(--hk-muted); }
+
+/* Chips and buttons */
+.hk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.hk-chip { cursor: pointer; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--hk-border); background: transparent; transition: background .2s, color .2s, border-color .2s; }
+.hk-chip:hover { background: var(--hk-card); }
+.hk-chip[aria-pressed="true"] { background: var(--hk-text); color: var(--hk-bg); border-color: var(--hk-text); }
+.hk-btn { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--hk-border); background: var(--hk-bg); transition: background .2s, transform .1s; }
+.hk-btn:hover { background: var(--hk-card-2); }
+.hk-btn:active { transform: scale(.97); }
+.hk-btn.round { width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 16px; }
+.hk-note { font-size: 12px; color: var(--hk-muted); margin: 4px 0 8px; }
+
+/* Sections and grid */
+.hk-section { margin-top: 18px; }
+.hk-section h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.hk-section h2 small { font-size: 12px; font-weight: 400; color: var(--hk-muted); }
+.hk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.hk-grid.large { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+
+/* Device cards */
+.hk-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--hk-radius); background: var(--hk-card); border: 1px solid transparent; transition: background .35s, box-shadow .35s, border-color .35s, transform .15s, opacity .2s; }
+.hk-card:hover { transform: translateY(-1px); }
+.hk-card .hk-top { display: flex; align-items: center; gap: 10px; }
+.hk-card .hk-name { flex: 1; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hk-card .hk-sub { font-size: 12px; color: var(--hk-muted); }
+.hk-card .hk-value { font-size: 26px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; }
+.hk-card .hk-value small { font-size: 13px; font-weight: 450; color: var(--hk-muted); margin-left: 3px; }
+.hk-card .hk-row { display: flex; align-items: center; gap: 8px; }
+.hk-card.on { background: linear-gradient(145deg, color-mix(in srgb, var(--hk-warm) 22%, var(--hk-card)), var(--hk-card) 70%); border-color: color-mix(in srgb, var(--hk-warm) 40%, transparent); box-shadow: 0 0 0 1px var(--hk-warm-glow), 0 8px 28px var(--hk-warm-glow); }
+.hk-card.playing { background: linear-gradient(145deg, color-mix(in srgb, var(--hk-accent) 22%, var(--hk-card)), var(--hk-card) 70%); border-color: color-mix(in srgb, var(--hk-accent) 35%, transparent); }
+.hk-card.alert { border-color: color-mix(in srgb, var(--hk-alert) 50%, transparent); }
+.hk-card.busy { opacity: .55; pointer-events: none; }
+.hk-icon { width: 34px; height: 34px; flex: none; display: grid; place-content: center; border-radius: 11px; background: var(--hk-card-2); color: var(--hk-muted); font-size: 17px; transition: background .35s, color .35s; }
+.on .hk-icon { background: var(--hk-warm); color: #fff; }
+.playing .hk-icon { background: var(--hk-accent); color: #fff; }
+.hk-icon.warm { background: color-mix(in srgb, var(--hk-alert) 18%, transparent); color: var(--hk-alert); }
+.hk-icon.cool { background: color-mix(in srgb, var(--hk-cool) 18%, transparent); color: var(--hk-cool); }
+
+/* Toggle */
+.hk-toggle { appearance: none; margin: 0; flex: none; width: 44px; height: 26px; border-radius: 999px; background: var(--hk-border); position: relative; cursor: pointer; transition: background .25s; }
+.hk-toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .25s cubic-bezier(.3,1.4,.6,1); }
+.hk-toggle:checked { background: var(--hk-warm); }
+.hk-toggle:checked::after { transform: translateX(18px); }
+
+/* Slider */
+.hk-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 999px; margin: 4px 0; cursor: pointer; background: linear-gradient(to right, var(--hk-warm) var(--fill, 50%), var(--hk-border) var(--fill, 50%)); }
+.hk-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid var(--hk-warm); box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
+.hk-slider:disabled { opacity: .4; cursor: default; }
+
+/* Thermostat ring */
+.hk-ring { --pct: 50; --ring: var(--hk-alert); width: 92px; height: 92px; border-radius: 50%; display: grid; place-content: center; text-align: center; background: radial-gradient(closest-side, var(--hk-card) 78%, transparent 80%), conic-gradient(var(--ring) calc(var(--pct) * 1%), var(--hk-border) 0); transition: background .4s; }
+.hk-ring b { font-size: 22px; font-weight: 650; }
+.hk-ring span { font-size: 11px; color: var(--hk-muted); }
+.hk-select { font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: 9px; border: 1px solid var(--hk-border); background: var(--hk-bg); color: var(--hk-text); }
+.hk-bar { height: 5px; border-radius: 999px; background: var(--hk-border); overflow: hidden; }
+.hk-bar i { display: block; height: 100%; background: var(--hk-accent); transition: width .4s; }
+.hk-empty { padding: 28px; text-align: center; color: var(--hk-muted); border: 1px dashed var(--hk-border); border-radius: var(--hk-radius); }
+.hk-status { min-height: 1.2em; margin-top: 12px; font-size: 12px; color: var(--hk-muted); }
+@keyframes hk-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.hk-card { animation: hk-in .3s ease both; }
+</style>
+</head>
+<!-- Design kit JS, injected into every view before the view's own markup. -->
+<script type="text/plain" id="kit-js">
+(() => {
+  // Home API: talks only to the shell, which maps these to validated, app-only tools.
+  let seq = 0, data = null;
+  const waiting = new Map(), listeners = new Set();
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    waiting.set(id, { resolve, reject });
+    parent.postMessage({ hk: "call", id, method, params }, "*");
+  });
+  addEventListener("message", ({ source, data: m }) => {
+    if (source !== parent || !m?.hk) return;
+    if (m.hk === "reply") {
+      const w = waiting.get(m.id); waiting.delete(m.id);
+      m.error ? w?.reject(new Error(m.error)) : w?.resolve(m.result);
+    } else if (m.hk === "home") {
+      data = m.home; listeners.forEach((fn) => fn(data));
+    }
+  });
+  const nameOf = (id) => data?.entities.find((e) => e.id === id)?.name ?? id;
+  window.Home = {
+    get data() { return data; },
+    get: () => call("getHome"),
+    refresh: () => call("refresh"),
+    onUpdate(fn) { listeners.add(fn); if (data) fn(data); return () => listeners.delete(fn); },
+    setLight: (id, on, brightness) => call("setLight", { entity_id: id, name: nameOf(id), on, ...(brightness ? { brightness } : {}) }),
+    setSwitch: (id, on) => call("setSwitch", { entity_id: id, name: nameOf(id), on }),
+    setClimate: (id, opts) => call("setClimate", { entity_id: id, name: nameOf(id), ...opts }),
+    mediaPlayPause: (id) => call("mediaPlayPause", { entity_id: id, name: nameOf(id) }),
+  };
+
+  const P = {
+    light: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
+    switch: '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+    climate: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',
+    sensor: '<path d="M3 12h4l3 8 4-16 3 8h4"/>',
+    door: '<path d="M4 21h16M6 21V3h12v18M14 12h.01"/>',
+    media_player: '<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/>',
+    weather: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/>',
+    device_tracker: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+    home: '<path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
+    play: '<path d="M6 4l14 8-14 8z"/>', pause: '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
+    drop: '<path d="M12 2.7l5.7 5.6a8 8 0 1 1-11.4 0z"/>', bolt: '<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>',
+  };
+  const el = (tag, props = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) k === "style" && typeof v === "object" ? Object.assign(n.style, v) : k in n ? (n[k] = v) : n.setAttribute(k, v);
+    n.append(...kids.flat().filter((c) => c != null && c !== false));
+    return n;
+  };
+  const icon = (name) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "hk-svg"); s.innerHTML = P[name] ?? P.sensor; return s; };
+  const iconFor = (e) => e.domain === "binary_sensor" ? "door" : e.attributes?.device_class === "power" ? "bolt" : e.attributes?.device_class === "humidity" ? "drop" : e.domain;
+  const pretty = (s) => String(s ?? "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const tempColor = (t) => !Number.isFinite(t) ? "var(--hk-muted)" : t < 17 ? "var(--hk-cool)" : t < 20 ? "#22c55e" : t < 23 ? "var(--hk-warm)" : "var(--hk-alert)";
+  let last = 0;
+  const resize = () => {
+    const html = document.documentElement, before = html.style.height;
+    html.style.height = "max-content";
+    const h = Math.ceil(Math.max(html.getBoundingClientRect().height, document.body.scrollHeight));
+    html.style.height = before;
+    if (Math.abs(h - last) > 1) { last = h; parent.postMessage({ hk: "size", height: h }, "*"); }
+  };
+  addEventListener("DOMContentLoaded", () => new ResizeObserver(resize).observe(document.body));
+  addEventListener("load", resize);
+  window.HK = { el, icon, iconFor, pretty, tempColor, resize };
+})();
+</script>
+<script type="text/plain" id="kit-components">
+(() => {
+  const { el, icon, iconFor, pretty, tempColor } = HK;
+  const busy = new Set();
+  const status = (t) => { const s = document.querySelector(".hk-status"); if (s) s.textContent = t; };
+  async function act(id, fn) {
+    busy.add(id); document.querySelectorAll(`[data-entity="${CSS.escape(id)}"]`).forEach((n) => n.classList.add("busy"));
+    try { const r = await fn(); status(r?.message ?? ""); }
+    catch (err) { status(err.message); }
+    finally { busy.delete(id); document.querySelectorAll(`[data-entity="${CSS.escape(id)}"]`).forEach((n) => n.classList.remove("busy")); }
+  }
+
+  // A fully working card for any device: live state, controls wired to Home.*.
+  function deviceCard(e, { large = false } = {}) {
+    const a = e.attributes ?? {};
+    const head = (control, sub) => el("div", { className: "hk-top" },
+      el("span", { className: "hk-icon" }, icon(iconFor(e))),
+      el("div", { style: { flex: "1", minWidth: "0" } }, el("div", { className: "hk-name", textContent: e.name, title: e.id }), sub ? el("div", { className: "hk-sub", textContent: sub }) : null),
+      control);
+    const card = el("div", { className: "hk-card", "data-entity": e.id });
+    if (busy.has(e.id)) card.classList.add("busy");
+    switch (e.domain) {
+      case "light": {
+        const on = e.state === "on", b = a.brightness || 100;
+        card.classList.toggle("on", on);
+        const t = el("input", { type: "checkbox", className: "hk-toggle", checked: on, onchange: () => act(e.id, () => Home.setLight(e.id, t.checked)) });
+        const s = el("input", { type: "range", className: "hk-slider", min: 1, max: 100, value: b, disabled: !on, style: { "--fill": `${b}%` } });
+        s.oninput = () => s.style.setProperty("--fill", `${s.value}%`);
+        s.onchange = () => act(e.id, () => Home.setLight(e.id, true, Number(s.value)));
+        card.append(head(t), el("div", { className: "hk-value", textContent: on ? `${b}%` : "Off" }), s);
+        break;
+      }
+      case "switch": {
+        const on = e.state === "on";
+        card.classList.toggle("on", on);
+        const t = el("input", { type: "checkbox", className: "hk-toggle", checked: on, onchange: () => act(e.id, () => Home.setSwitch(e.id, t.checked)) });
+        card.append(head(t), el("div", { className: "hk-value", textContent: on ? "On" : "Off" }));
+        break;
+      }
+      case "climate": {
+        const cur = a.current_temperature, target = a.target_temperature ?? 20, unit = a.unit_of_measurement ?? "°";
+        const pct = Math.max(0, Math.min(100, ((cur ?? 15) - 10) / 20 * 100));
+        const ring = el("div", { className: "hk-ring", style: { "--pct": pct, "--ring": tempColor(cur) } },
+          el("b", { textContent: `${cur ?? "–"}°` }), el("span", { textContent: a.humidity != null ? `${a.humidity}% RH` : unit }));
+        const step = (d) => act(e.id, () => Home.setClimate(e.id, { temperature: Math.round((target + d) * 2) / 2 }));
+        const mode = el("select", { className: "hk-select", onchange: () => act(e.id, () => Home.setClimate(e.id, { hvac_mode: mode.value })) },
+          (a.hvac_modes ?? [e.state]).map((m) => el("option", { value: m, textContent: pretty(m), selected: m === e.state })));
+        card.append(head(mode, e.state === "off" ? "Off" : `Heating to ${target}${unit}`),
+          el("div", { className: "hk-row", style: { justifyContent: "space-between" } },
+            el("button", { className: "hk-btn round", title: "Lower target", onclick: () => step(-0.5) }, icon("minus")),
+            ring,
+            el("button", { className: "hk-btn round", title: "Raise target", onclick: () => step(0.5) }, icon("plus"))));
+        break;
+      }
+      case "media_player": {
+        const playing = e.state === "playing";
+        card.classList.toggle("playing", playing);
+        card.append(head(el("button", { className: "hk-btn round", title: playing ? "Pause" : "Play", onclick: () => act(e.id, () => Home.mediaPlayPause(e.id)) }, icon(playing ? "pause" : "play")), pretty(e.state)),
+          el("div", { className: "hk-value", style: { fontSize: "16px" }, textContent: a.media_title ?? pretty(e.state) }),
+          a.media_artist ? el("div", { className: "hk-sub", textContent: a.media_artist }) : null,
+          a.volume_level != null ? el("div", { className: "hk-bar", title: "Volume" }, el("i", { style: { width: `${Math.round(a.volume_level * 100)}%` } })) : null);
+        break;
+      }
+      case "binary_sensor": {
+        const open = e.state === "on";
+        const words = { door: ["Closed", "Open"], window: ["Closed", "Open"], motion: ["Clear", "Motion"] }[a.device_class] ?? ["Off", "On"];
+        card.classList.toggle("alert", open);
+        card.append(head(null), el("div", { className: "hk-value", textContent: words[open ? 1 : 0] }));
+        break;
+      }
+      case "weather":
+        card.append(head(null, pretty(e.state)), el("div", { className: "hk-value" }, `${a.temperature ?? "–"}${a.temperature_unit ?? "°"}`,
+          el("small", { textContent: [a.humidity != null && `${a.humidity}%`, a.wind_speed != null && `wind ${a.wind_speed}`].filter(Boolean).join(" · ") })));
+        break;
+      case "sensor": {
+        const n = Number(e.state);
+        const v = el("div", { className: "hk-value" }, Number.isFinite(n) ? String(n) : pretty(e.state), el("small", { textContent: a.unit_of_measurement ?? "" }));
+        if (a.device_class === "temperature") v.style.color = tempColor(n);
+        card.append(head(null), v);
+        break;
+      }
+      default:
+        card.append(head(null), el("div", { className: "hk-value", style: { fontSize: "18px" }, textContent: pretty(e.state) }));
+    }
+    if (large) card.style.minHeight = "150px";
+    return card;
+  }
+  Object.assign(HK, { deviceCard, act });
+})();
+</script>
+<!-- Built-in dashboard: an ordinary view written with the kit. -->
+<template id="default-view">
+<div id="app"></div>
+<script>
+const { el, icon, pretty } = HK;
+const TYPES = { lights: "Lights", switches: "Switches", climate: "Climate", sensors: "Sensors", media: "Media", weather: "Weather", devices: "Devices" };
+let rooms = new Set(), types = new Set(), seeded = false;
+function stat(ic, cls, value, label) {
+  return el("div", { className: "hk-stat" }, el("span", { className: `hk-icon ${cls}` }, icon(ic)), el("div", {}, el("b", { textContent: value }), el("span", { textContent: label })));
+}
+function render(home) {
+  if (!seeded) { // agent-chosen filter, already validated by the server
+    const ids = Object.fromEntries(home.areas.map((a) => [a.name.toLowerCase(), a.id]));
+    (home.filter?.areas ?? []).forEach((a) => rooms.add(ids[a.toLowerCase()] ?? a));
+    (home.filter?.types ?? []).forEach((t) => types.add(t.toLowerCase()));
+    seeded = true;
+  }
+  const E = home.entities;
+  const lights = E.filter((e) => e.domain === "light"), on = lights.filter((e) => e.state === "on").length;
+  const temps = E.filter((e) => e.domain === "climate").map((e) => e.attributes.current_temperature).filter(Number.isFinite);
+  const weather = E.find((e) => e.domain === "weather" && Number.isFinite(e.attributes.temperature));
+  const media = E.filter((e) => e.domain === "media_player"), playing = media.filter((e) => e.state === "playing");
+  const switches = E.filter((e) => e.domain === "switch"), switchesOn = switches.filter((e) => e.state === "on").length;
+  const stats = [
+    lights.length ? stat("light", on ? "" : "", `${on}/${lights.length}`, "lights on") : null,
+    temps.length ? stat("climate", "warm", `${(temps.reduce((a, b) => a + b, 0) / temps.length).toFixed(1)}°`, "avg indoor") : null,
+    weather ? stat("weather", "cool", `${weather.attributes.temperature}°`, `outside · ${pretty(weather.state)}`) : null,
+    switches.length && !lights.length ? stat("switch", "", `${switchesOn}/${switches.length}`, "switches on") : null,
+    media.length ? stat("media_player", "", playing.length ? pretty(playing[0].name) : "Idle", playing.length ? "playing" : `${media.length} players`) : null,
+  ].filter(Boolean);
+
+  const known = new Set(home.areas.map((a) => a.id));
+  const roomList = [...home.areas.filter((a) => E.some((e) => e.area === a.id)).map((a) => [a.id, a.name]), ...(E.some((e) => !known.has(e.area)) ? [["__other", "Other"]] : [])];
+  const typeList = Object.keys(TYPES).filter((t) => E.some((e) => e.type === t));
+  for (const r of [...rooms]) if (!roomList.some(([id]) => id === r)) rooms.delete(r);
+  for (const t of [...types]) if (!typeList.includes(t)) types.delete(t);
+  const chip = (label, pressed, onclick) => el("button", { className: "hk-chip", textContent: label, onclick, "aria-pressed": String(pressed) });
+  const flip = (set, v) => { set.has(v) ? set.delete(v) : set.add(v); render(Home.data); };
+
+  const sections = roomList.filter(([id]) => !rooms.size || rooms.has(id)).map(([id, name]) => {
+    const items = E.filter((e) => (id === "__other" ? !known.has(e.area) : e.area === id) && (!types.size || types.has(e.type)));
+    if (!items.length) return null;
+    const active = items.filter((e) => ["on", "playing"].includes(e.state) && ["light", "switch", "media_player"].includes(e.domain)).length;
+    return el("section", { className: "hk-section" }, el("h2", {}, name, el("small", { textContent: `${items.length} devices${active ? ` · ${active} active` : ""}` })),
+      el("div", { className: "hk-grid" }, items.map((e) => HK.deviceCard(e))));
+  }).filter(Boolean);
+
+  document.getElementById("app").replaceChildren(
+    el("div", { className: "hk-hero" },
+      el("div", {}, el("h1", {}, icon("home"), " Home"), el("p", { textContent: `${E.length} devices · ${roomList.length} rooms · updated ${new Date(home.generatedAt).toLocaleTimeString()}` })),
+      el("button", { className: "hk-btn", onclick: () => Home.refresh().catch(() => {}) }, icon("refresh"), "Refresh")),
+    stats.length ? el("div", { className: "hk-stats" }, stats) : null,
+    el("div", { className: "hk-chips" }, chip("All rooms", !rooms.size, () => { rooms.clear(); render(Home.data); }), roomList.map(([id, n]) => chip(n, rooms.has(id), () => flip(rooms, id)))),
+    el("div", { className: "hk-chips" }, chip("All types", !types.size, () => { types.clear(); render(Home.data); }), typeList.map((t) => chip(TYPES[t], types.has(t), () => flip(types, t)))),
+    home.filterNote ? el("div", { className: "hk-note", textContent: home.filterNote }) : null,
+    ...(sections.length ? sections : [el("div", { className: "hk-empty", textContent: "No devices match these filters." })]),
+    el("div", { className: "hk-status" }));
+}
+Home.onUpdate(render);
+</script>
+</template>
+<body>
+<div id="boot">Loading home…</div>
+<iframe id="view" title="Home view" sandbox="allow-scripts" scrolling="no" hidden></iframe>
+<script type="module">
+// --- MCP Apps bridge with the host (JSON-RPC 2.0 over postMessage) ---
+const pending = new Map();
+let nextId = 1;
+const send = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
+const notify = (method, params) => send({ method, params });
+function request(method, params) {
+  const id = nextId++;
+  send({ id, method, params });
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
+async function callTool(name, args) {
+  const result = await request("tools/call", { name, arguments: args });
+  if (result.isError) throw new Error(result.content?.[0]?.text ?? `${name} failed`);
+  return result;
+}
+let theme = "light dark";
+function applyHostContext(ctx) {
+  if (ctx.theme) { theme = ctx.theme; document.documentElement.style.colorScheme = theme; }
+}
+
+// --- the nested view ---
+// Views (built-in or agent-written) run in a sandboxed srcdoc iframe with an
+// opaque origin and this page's no-network CSP. They only get read-only home
+// data and the narrow Home.* calls below; nothing else is forwarded.
+const frame = document.getElementById("view");
+const kit = ["kit-css", "kit-js", "kit-components"].map((id) => document.getElementById(id).textContent);
+let home = null;
+let view = null; // { title, html, css } from render_home_view, else the built-in dashboard
+let ready = false;
+
+const ACTIONS = {
+  getHome: async () => home,
+  refresh: async () => { update((await callTool("refresh_home", {})).structuredContent); return { message: "Refreshed" }; },
+  setLight: (p) => action("set_light", p, ["entity_id", "name", "on", "brightness"]),
+  setSwitch: (p) => action("set_switch", p, ["entity_id", "name", "on"]),
+  setClimate: (p) => action("set_climate", p, ["entity_id", "name", "temperature", "hvac_mode"]),
+  mediaPlayPause: (p) => action("media_play_pause", p, ["entity_id", "name"]),
+};
+async function action(tool, params, keys) {
+  const args = Object.fromEntries(keys.filter((k) => params?.[k] !== undefined).map((k) => [k, params[k]]));
+  const result = await callTool(tool, args); // the server validates and re-reads the home
+  update(result.structuredContent);
+  return { message: result.content?.[0]?.text ?? "" };
+}
+
+function mount() {
+  ready = false;
+  const body = view ? view.html : document.getElementById("default-view").innerHTML;
+  frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>${kit[0]}</style><style>:root{color-scheme:${theme}}</style>`
+    + (view?.css ? `<style>${view.css}</style>` : "")
+    + `<script>${kit[1]}<\/script><script>${kit[2]}<\/script></head><body>${body}</body></html>`;
+  frame.hidden = false;
+  document.getElementById("boot").hidden = true;
+}
+frame.addEventListener("load", () => { ready = true; push(); });
+const push = () => ready && home && frame.contentWindow.postMessage({ hk: "home", home }, "*");
+function update(snap) {
+  if (!snap?.entities) return;
+  home = { ...(home ?? {}), ...snap };
+  push();
+}
+
+addEventListener("message", async ({ source, data: m }) => {
+  if (source === frame.contentWindow) {
+    if (m?.hk === "size" && Number.isFinite(m.height)) frame.style.height = `${Math.min(Math.max(m.height, 120), 8000)}px`;
+    if (m?.hk !== "call") return;
+    const fn = Object.hasOwn(ACTIONS, m.method) ? ACTIONS[m.method] : null;
+    try {
+      if (!fn) throw new Error(`Not allowed: ${m.method}`);
+      frame.contentWindow.postMessage({ hk: "reply", id: m.id, result: await fn(m.params ?? {}) }, "*");
+    } catch (err) {
+      frame.contentWindow.postMessage({ hk: "reply", id: m.id, error: err.message }, "*");
+    }
+    return;
+  }
+  if (source !== window.parent || m?.jsonrpc !== "2.0") return;
+  if (m.id !== undefined && !m.method) {
+    const p = pending.get(m.id);
+    pending.delete(m.id);
+    m.error ? p?.reject(new Error(m.error.message)) : p?.resolve(m.result);
+  } else if (m.id !== undefined) {
+    send({ id: m.id, ...(m.method === "ping" || m.method === "ui/resource-teardown" ? { result: {} } : { error: { code: -32601, message: "Method not found" } }) });
+  } else if (m.method === "ui/notifications/tool-result" && !m.params.isError) {
+    const snap = m.params.structuredContent;
+    view = snap?.view ?? null;
+    home = null;
+    update(snap);
+    mount();
+  } else if (m.method === "ui/notifications/host-context-changed") {
+    applyHostContext(m.params);
+  }
+});
+
+const init = await request("ui/initialize", {
+  appInfo: { name: "home-dashboard", version: "2.0.0" },
+  appCapabilities: { availableDisplayModes: ["inline"] },
+  protocolVersion: "2026-01-26",
+});
+applyHostContext(init.hostContext ?? {});
+notify("ui/notifications/initialized", {});
+
+// Gentle live refresh while visible.
+setInterval(() => { if (home && !document.hidden) ACTIONS.refresh().catch(() => {}); }, 20_000);
+
+let lastHeight = 0;
+new ResizeObserver(() => {
+  const height = Math.ceil(document.body.getBoundingClientRect().height);
+  if (height === lastHeight) return;
+  lastHeight = height;
+  notify("ui/notifications/size-changed", { width: Math.ceil(innerWidth), height });
+}).observe(document.body);
+</script>
+</body>
+</html>

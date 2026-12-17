@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>:root { color-scheme: light dark }
+html, body, iframe { border: 0; margin: 0; width: 100%; height: 100%; display: block; background: transparent; overflow: hidden }</style>
+<script>
+// Sandbox proxy (SEP-1865): runs on its own origin, loads the app into an
+// opaque-origin inner iframe, and relays JSON-RPC between it and the host.
+const HOST = "__HOST_ORIGIN__";
+const ALLOW = { camera: "camera", microphone: "microphone", geolocation: "geolocation", clipboardWrite: "clipboard-write" };
+let view;
+
+addEventListener("message", ({ source, origin, data }) => {
+  if (data?.jsonrpc !== "2.0") return;
+  const reserved = typeof data.method === "string" && data.method.startsWith("ui/notifications/sandbox-");
+  if (source === parent && origin === HOST) {
+    if (!view && data.method === "ui/notifications/sandbox-resource-ready") {
+      view = document.createElement("iframe");
+      view.title = "MCP App";
+      view.setAttribute("sandbox", "allow-scripts allow-forms");
+      view.setAttribute("scrolling", "no");
+      const allow = Object.keys(data.params.permissions ?? {}).map((p) => ALLOW[p]).filter(Boolean);
+      if (allow.length) view.setAttribute("allow", allow.join("; "));
+      // srcdoc inherits this page's CSP header.
+      view.srcdoc = data.params.html;
+      document.body.append(view);
+    } else if (view && !reserved) {
+      view.contentWindow.postMessage(data, "*");
+    }
+  } else if (view && source === view.contentWindow && origin === "null" && !reserved) {
+    parent.postMessage(data, HOST);
+  }
+});
+
+parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/sandbox-proxy-ready", params: {} }, HOST);
+</script>
+<body></body>
