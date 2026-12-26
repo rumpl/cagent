@@ -76,6 +76,14 @@ func (r *LocalRuntime) processToolCalls(ctx context.Context, sess *session.Sessi
 		return r.handleRunSkill(ctx, sess, tc, events, rt, caller)
 	}
 
+	if rec := runRecordFrom(ctx); rec != nil {
+		for name, h := range handlers {
+			handlers[name] = func(ctx context.Context, sess *session.Session, tc tools.ToolCall, rt tools.Runtime) (*tools.ToolCallResult, error) {
+				return h(withRecordedCall(ctx, rec, tc.ID), sess, tc, rt)
+			}
+		}
+	}
+
 	d := r.toolDispatcher(caller, events)
 	d.AppendThought = r.thoughtAppender(ctx, sess, caller)
 	d.TodoLists = r.todoLists(ctx, sess, caller)

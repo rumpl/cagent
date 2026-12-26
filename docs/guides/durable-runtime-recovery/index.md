@@ -69,7 +69,7 @@ unmarked.
 channel, and an error. Setup/recovery errors are returned directly with no
 stream. Execution failures arrive as events once streaming starts. Reapply
 host-only options, notably `session.WithNonInteractive`. Options can override
-restored safety policy and permissions. The recorded agent selection and run
+restored safety policy, permissions, and model selections. The recorded agent selection and run
 iteration limit stay in effect.
 
 ## What Survives a Restart
@@ -82,7 +82,8 @@ iteration limit stay in effect.
 | Tool-call progress | Restored from the journal; see [Tool Calls and Side Effects](../durable-runtime/index.md#tool-calls-and-side-effects). |
 | Root vs. delegated runs | Only root runs are recorded independently. An interrupted delegation is reported to the model as an interrupted tool call. |
 | In-memory budgets | Start afresh. Enforce cross-restart spending caps in your application. |
-| Model-picker selections and deferred tool activation | Rebuilt agents start with their configured state. |
+| Model-picker selections | Restored as of the checkpoint; a switch or revert whose tool call never finished is dropped. Checkpoints from versions that did not record selections use the ones stored with the session. Continuation options can change them. The rebuilt runtime needs `runtime.WithModelSwitcherConfig`; a selection that cannot be applied emits a warning event and the agent uses its configured model. |
+| Deferred tool activation | Rebuilt agents start with their configured state. |
 | Background-agent tasks | Tasks live in the original process. After restart, a status lookup can report a missing task; the model decides what to do next. |
 | `Steer` / `FollowUp` queues | In memory until taken up. Input is recoverable once included in a saved checkpoint; queued input taken at turn end is recorded at the next model checkpoint. |
 | Host-only session options | Pass these again to `ContinueStream`. |

@@ -61,10 +61,9 @@ func (r *LocalRuntime) handleRevertModel(ctx context.Context, sess *session.Sess
 // the agent's default model.
 func (r *LocalRuntime) setModelAndEmitInfo(ctx context.Context, sess *session.Session, a *agent.Agent, modelRef string, events EventSink) (*tools.ToolCallResult, error) {
 	currentName := a.Name()
-	if err := r.SetAgentModel(ctx, currentName, modelRef); err != nil {
+	if err := r.switchModel(ctx, sess, currentName, modelRef); err != nil {
 		return tools.ResultError(fmt.Sprintf("failed to set model: %v", err)), nil
 	}
-	r.recordModelOverride(ctx, sess, currentName, modelRef)
 
 	events.Emit(AgentInfo(a.Name(), r.getEffectiveModelID(ctx, a).String(), a.Description(), a.WelcomeMessage()))
 
@@ -76,20 +75,41 @@ func (r *LocalRuntime) setModelAndEmitInfo(ctx context.Context, sess *session.Se
 	return tools.ResultSuccess("Model changed to " + modelRef), nil
 }
 
-// recordModelOverride stores the override on the session that gets resumed, as
-// the user's model picker does. The override applies to the whole team, so a
-// switch made in a sub-session is recorded on the root session. An isolated
-// worktree task runs on a copy of the team, so its switches stay local.
-func (r *LocalRuntime) recordModelOverride(ctx context.Context, sess *session.Session, agentName, modelRef string) {
-	if r.isolatedWorktree {
-		return
-	}
+// switchModel sets the agent's model and stores the override on the session
+// that gets resumed, as the user's model picker does. The override applies to
+// the whole team, so a switch made in a sub-session is recorded on the root
+// session. An isolated worktree task runs on a copy of the team, so its
+// switches stay local.
+func (r *LocalRuntime) switchModel(ctx context.Context, sess *session.Session, agentName, modelRef string) error {
 	sess = sess.Root()
-	if sess.IsSubSession() {
-		return
+	if r.isolatedWorktree || sess.IsSubSession() {
+		return r.SetAgentModel(ctx, agentName, modelRef)
 	}
-	sess.SetAgentModelOverride(agentName, modelRef)
+	if err := r.applyModelSwitch(ctx, sess, agentName, modelRef); err != nil {
+		return err
+	}
 	if err := r.sessionStore.UpdateSession(context.WithoutCancel(ctx), sess); err != nil {
 		slog.WarnContext(ctx, "Failed to persist model override", "session_id", sess.ID, "agent", agentName, "error", err)
 	}
+	return nil
+}
+
+// applyModelSwitch does the part of a switch that parallel ones must not
+// interleave with.
+func (r *LocalRuntime) applyModelSwitch(ctx context.Context, sess *session.Session, agentName, modelRef string) error {
+	root := r.root()
+	root.modelSwitchMu.Lock()
+	defer root.modelSwitchMu.Unlock()
+
+	if err := r.SetAgentModel(ctx, agentName, modelRef); err != nil {
+		return err
+	}
+	sess.SetAgentModelOverride(agentName, modelRef)
+	if modelRef == "" {
+		root.switchedFor.Delete(agentName)
+	} else {
+		root.switchedFor.Store(agentName, sess.ID)
+	}
+	noteModelSwitch(ctx, agentName, modelRef)
+	return nil
 }

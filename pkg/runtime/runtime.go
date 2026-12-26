@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/docker/docker-agent/pkg/agent"
+	"github.com/docker/docker-agent/pkg/concurrent"
 	"github.com/docker/docker-agent/pkg/config/latest"
 	"github.com/docker/docker-agent/pkg/config/types"
 	"github.com/docker/docker-agent/pkg/effort"
@@ -289,6 +290,12 @@ type LocalRuntime struct {
 	// runs is where a durable runtime records its runs. It is nil on a
 	// runtime that keeps no record of them. See [DurableRuntime].
 	runs session.RunStore
+	// switchedFor names, by agent, the root session whose run last switched
+	// the agent's model. Background runtimes share the team and use root()'s.
+	switchedFor concurrent.Map[string, string]
+	// modelSwitchMu keeps the agent, its session and the run's record agreed
+	// on the order of parallel model switches. Used on root() as well.
+	modelSwitchMu sync.Mutex
 	// generatedFiles caches per-owner-session workspace roots and manifest
 	// records for [LocalRuntime.ResolveGeneratedFile]. Seeded by
 	// materialization, filled lazily for restored sessions.
