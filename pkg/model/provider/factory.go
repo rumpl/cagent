@@ -132,20 +132,26 @@ func (r *Registry) createDirectProvider(ctx context.Context, cfg *latest.ModelCo
 		}
 	}
 	// Capture explicit off before defaults normalize it to nil. Model settings win.
+	eo := globalOptions.EffortOverride()
 	budget := cfg.ThinkingBudget
+	if eo != "" {
+		budget = &latest.ThinkingBudget{Effort: eo}
+	}
 	if budget == nil {
 		budget = globalOptions.Providers()[cfg.Provider].ThinkingBudget
 	}
 	noThinking := globalOptions.NoThinking() || budget.IsDisabled()
 	constructionCfg := cfg
 	// Config-driven leaves need the same override as option-driven leaves.
-	if globalOptions.NoThinking() || globalOptions.MaxTokensInheritable() {
+	if globalOptions.NoThinking() || eo != "" || globalOptions.MaxTokensInheritable() {
 		copied, err := copyModelConfig(*cfg)
 		if err != nil {
 			return nil, err
 		}
 		if globalOptions.NoThinking() {
 			copied.ThinkingBudget = &latest.ThinkingBudget{Effort: "none"}
+		} else if eo != "" {
+			copied.ThinkingBudget = &latest.ThinkingBudget{Effort: eo}
 		}
 		if mt := globalOptions.MaxTokens(); globalOptions.MaxTokensInheritable() && mt != 0 {
 			copied.MaxTokens = &mt

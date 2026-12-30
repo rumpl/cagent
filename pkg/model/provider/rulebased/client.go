@@ -81,10 +81,15 @@ func NewClient(ctx context.Context, cfg *latest.ModelConfig, models map[string]l
 		return nil, fmt.Errorf("creating fallback provider %q: %w", fallbackSpec, err)
 	}
 
+	routerCfg := *cfg
+	if eo := effective.EffortOverride(); eo != "" {
+		routerCfg.ThinkingBudget = &latest.ThinkingBudget{Effort: eo}
+	}
+
 	client := &Client{
 		Config: base.Config{
-			ModelConfig:  *cfg,
-			ModelOptions: options.Apply(opts...),
+			ModelConfig:  routerCfg,
+			ModelOptions: effective,
 			Env:          env,
 		},
 		matcher:  newMatcher(),

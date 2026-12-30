@@ -15,6 +15,8 @@ import (
 type TokenSource func(context.Context) (string, error)
 
 type ModelOptions struct {
+	effortOverrideOption
+
 	gateway              string
 	gatewaySet           bool
 	structuredOutputSet  bool
@@ -353,6 +355,7 @@ func FromModelOptions(m ModelOptions) []Opt {
 			out = append(out, WithNoThinking())
 		}
 	}
+	out = appendEffortOverrideOption(out, m)
 	if m.disableAutoPull {
 		out = append(out, WithDisableAutoPull())
 	}

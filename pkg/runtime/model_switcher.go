@@ -348,6 +348,56 @@ func (m *modelSwitcher) applyAgentThinkingLevel(ctx context.Context, agentName s
 	return next, nil
 }
 
+// ApplyAgentEffortOverride applies an explicit CLI effort override string
+// (including "none" and "adaptive[/<effort>]") to the named agent's current
+// effective models without discarding an active model override (such as a
+// resumed /model selection). Kept as a package-level function rather than a
+// method on LocalRuntime so builds that never call it (e.g. wasm-small) can
+// dead-code-eliminate it.
+func ApplyAgentEffortOverride(ctx context.Context, rt Runtime, agentName, effortOverride string) error {
+	localRt, ok := rt.(*LocalRuntime)
+	if !ok {
+		return nil
+	}
+	return localRt.models.applyAgentEffortOverride(ctx, agentName, effortOverride)
+}
+
+func (m *modelSwitcher) applyAgentEffortOverride(ctx context.Context, agentName, effortOverride string) error {
+	if effortOverride == "" || m.cfg == nil {
+		return nil
+	}
+
+	a, err := m.agent(agentName)
+	if err != nil {
+		return fmt.Errorf("agent not found: %w", err)
+	}
+	if a.HasHarness() {
+		return nil
+	}
+
+	models := a.EffectiveModels()
+	if len(models) == 0 {
+		return nil
+	}
+
+	newProviders := make([]provider.Provider, 0, len(models))
+	for _, mdl := range models {
+		bc := mdl.BaseConfig()
+		mc := bc.CloneSource()
+		cfg := mc.Clone()
+		cfg.ThinkingBudget = &latest.ThinkingBudget{Effort: effortOverride}
+		prov, err := m.createProviderFromConfig(ctx, cfg, options.WithEffortOverride(effortOverride))
+		if err != nil {
+			return fmt.Errorf("failed to apply effort override: %w", err)
+		}
+		newProviders = append(newProviders, prov)
+	}
+
+	a.SetModelOverride(newProviders...)
+	slog.InfoContext(ctx, "Applied effort override to agent model", "agent", agentName, "effort", effortOverride)
+	return nil
+}
+
 // harnessThinkingLevels resolves a harness agent's supported effort levels and
 // current active level via its [harness.EffortResolver] provider.
 func (m *modelSwitcher) harnessThinkingLevels(ctx context.Context, cfg *latest.HarnessConfig) (harness.EffortCapabilities, error) {
@@ -802,7 +852,7 @@ func (m *modelSwitcher) catalog() *modelcatalog.Catalog {
 }
 
 // createProviderFromConfig creates a provider from a ModelConfig using the runtime's configuration.
-func (m *modelSwitcher) createProviderFromConfig(ctx context.Context, cfg *latest.ModelConfig) (provider.Provider, error) {
+func (m *modelSwitcher) createProviderFromConfig(ctx context.Context, cfg *latest.ModelConfig, extraOpts ...options.Opt) (provider.Provider, error) {
 	opts := []options.Opt{
 		options.WithGateway(m.cfg.ModelsGateway),
 		options.WithEncryptedConfig(m.cfg.EncryptedConfig),
@@ -826,6 +876,7 @@ func (m *modelSwitcher) createProviderFromConfig(ctx context.Context, cfg *lates
 	if store, ok := m.store.(*modelsdev.Store); ok && store != nil {
 		opts = append(opts, options.WithModelsDevStore(store))
 	}
+	opts = append(opts, extraOpts...)
 
 	registry := m.cfg.ProviderRegistry
 	if registry == nil {

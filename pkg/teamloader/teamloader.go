@@ -44,20 +44,23 @@ import (
 const defaultMaxTokens int64 = 32000
 
 type loadOptions struct {
-	workingDir       string
-	modelOverrides   []string
-	promptFiles      []string
-	toolsetRegistry  ToolsetRegistry
-	providerRegistry *provider.Registry
-	sourceResolver   SourceResolver
-	configVersions   config.VersionRegistrar
-	newExpander      func(environment.Provider) Expander
-	codeMode         func(...tools.ToolSet) tools.ToolSet
-	toon             func(tools.ToolSet, string) (tools.ToolSet, error)
-	newDeferred      func() DeferredToolSet
-	modelOpts        []options.Opt
-	strict           bool
-	features         []config.Feature
+	workingDir        string
+	modelOverrides    []string
+	resolveEffort     func(*latest.Config) (map[string]string, error)
+	validateSharedDMR func(context.Context, *latest.Config, map[string]string, string, func() latest.ModelConfig, func(context.Context) string) error
+	dmrEngine         func(context.Context) string
+	promptFiles       []string
+	toolsetRegistry   ToolsetRegistry
+	providerRegistry  *provider.Registry
+	sourceResolver    SourceResolver
+	configVersions    config.VersionRegistrar
+	newExpander       func(environment.Provider) Expander
+	codeMode          func(...tools.ToolSet) tools.ToolSet
+	toon              func(tools.ToolSet, string) (tools.ToolSet, error)
+	newDeferred       func() DeferredToolSet
+	modelOpts         []options.Opt
+	strict            bool
+	features          []config.Feature
 }
 
 type Opt func(*loadOptions) error
@@ -75,6 +78,25 @@ func WithWorkingDir(dir string) Opt {
 func WithModelOverrides(overrides []string) Opt {
 	return func(opts *loadOptions) error {
 		opts.modelOverrides = overrides
+		return nil
+	}
+}
+
+// WithEffortOverrides overrides agents' thinking effort from CLI specs ([agent=]<level>).
+func WithEffortOverrides(overrides []string) Opt {
+	return func(opts *loadOptions) error {
+		if len(overrides) == 0 {
+			opts.resolveEffort = nil
+			opts.validateSharedDMR = nil
+			return nil
+		}
+		// Keep effort parsing and DMR conflict checks behind function fields so
+		// builds that never call WithEffortOverrides (e.g. wasm-small) can
+		// dead-code-eliminate them.
+		opts.resolveEffort = func(cfg *latest.Config) (map[string]string, error) {
+			return config.ResolveEffortOverrides(cfg, overrides)
+		}
+		opts.validateSharedDMR = validateSharedDMREffortBudgets
 		return nil
 	}
 }
@@ -229,6 +251,10 @@ type LoadResult struct {
 	ProviderRegistry *provider.Registry
 	// AgentDefaultModels maps agent names to their configured default model references
 	AgentDefaultModels map[string]string
+	// AgentEffortOverrides maps agent names to explicit CLI effort overrides
+	// resolved for this load (empty when --effort was not used).
+	AgentEffortOverrides map[string]string
+	dmrEngine            func(context.Context) string
 	// Budget is the manifest's run-wide budget, or nil when the manifest
 	// sets no run-wide ceiling. It is per-run rather than per-agent, so it
 	// lives on the load result next to the team rather than on any
@@ -355,6 +381,14 @@ func LoadWithConfig(ctx context.Context, agentSource config.Source, runConfig *c
 		return nil, err
 	}
 
+	var effortOverrides map[string]string
+	if effortOverridesEnabled && loadOpts.resolveEffort != nil {
+		effortOverrides, err = loadOpts.resolveEffort(cfg)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Strict mode audits the config before anything reaches the network or
 	// the environment, so an unsupported provider is reported as such rather
 	// than as a missing credential. Models whose provider depends on the
@@ -430,6 +464,12 @@ func LoadWithConfig(ctx context.Context, agentSource config.Source, runConfig *c
 	autoModel := sync.OnceValue(func() latest.ModelConfig {
 		return config.AutoModelConfig(ctx, runConfig.ModelsGateway, env, runConfig.DefaultModel, dmrmodels.ListModels)
 	})
+
+	if effortOverridesEnabled && loadOpts.validateSharedDMR != nil {
+		if err := loadOpts.validateSharedDMR(ctx, cfg, effortOverrides, runConfig.ModelsGateway, autoModel, loadOpts.dmrEngine); err != nil {
+			return nil, err
+		}
+	}
 
 	if loadOpts.strict {
 		if err := checkResolvedModels(cfg, firstAvailableSelectors, &loadOpts, autoModel); err != nil {
@@ -521,9 +561,18 @@ func LoadWithConfig(ctx context.Context, agentSource config.Source, runConfig *c
 			if harnessCfg.Model == "" {
 				harnessCfg.Model = agentConfig.Model
 			}
+			if level, ok := effortOverrides[agentConfig.Name]; ok {
+				harnessCfg.Effort = level
+			}
 			opts = append(opts, agent.WithHarness(&harnessCfg))
 		} else {
-			models, err := getModelsForAgent(ctx, cfg, &agentConfig, autoModel, dmrFallbackSelectors, runConfig, loadOpts.providerRegistry, loadOpts.modelOpts)
+			agentModelOpts := loadOpts.modelOpts
+			if effortOverridesEnabled {
+				if level := effortOverrides[agentConfig.Name]; level != "" {
+					agentModelOpts = append(slices.Clip(loadOpts.modelOpts), options.WithEffortOverride(level))
+				}
+			}
+			models, err := getModelsForAgent(ctx, cfg, &agentConfig, autoModel, dmrFallbackSelectors, runConfig, loadOpts.providerRegistry, agentModelOpts)
 			if err != nil {
 				// Return auto model fallback errors, DMR not installed errors and
 				// model pull/availability errors (which carry their own guidance
@@ -546,7 +595,7 @@ func LoadWithConfig(ctx context.Context, agentSource config.Source, runConfig *c
 			// Load fallback models if configured
 			fallbackModelRefs := agentConfig.GetFallbackModels()
 			if len(fallbackModelRefs) > 0 {
-				fallbackModels, err := getFallbackModelsForAgent(ctx, cfg, &agentConfig, runConfig, loadOpts.providerRegistry, loadOpts.modelOpts)
+				fallbackModels, err := getFallbackModelsForAgent(ctx, cfg, &agentConfig, runConfig, loadOpts.providerRegistry, agentModelOpts)
 				if err != nil {
 					return nil, fmt.Errorf("failed to get fallback models: %w", err)
 				}
@@ -714,14 +763,16 @@ func LoadWithConfig(ctx context.Context, agentSource config.Source, runConfig *c
 			team.WithAgentConfigs(agentConfigs),
 			team.WithRuntimeSafety(runtimeSafety),
 		),
-		Models:             cfg.Models,
-		Providers:          cfg.Providers,
-		ProviderRegistry:   loadOpts.providerRegistry,
-		AgentDefaultModels: agentDefaultModels,
-		Budget:             cfg.Budget,
-		Budgets:            cfg.Budgets,
-		AgentBudgets:       agentBudgets,
-		EncryptedConfig:    runConfig.EncryptedConfig,
+		Models:               cfg.Models,
+		Providers:            cfg.Providers,
+		ProviderRegistry:     loadOpts.providerRegistry,
+		AgentDefaultModels:   agentDefaultModels,
+		AgentEffortOverrides: effortOverrides,
+		dmrEngine:            loadOpts.dmrEngine,
+		Budget:               cfg.Budget,
+		Budgets:              cfg.Budgets,
+		AgentBudgets:         agentBudgets,
+		EncryptedConfig:      runConfig.EncryptedConfig,
 	}, nil
 }
 
