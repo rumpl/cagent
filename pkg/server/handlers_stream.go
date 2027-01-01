@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
@@ -141,7 +142,10 @@ func (s *Server) elicitation(c echo.Context) error {
 // exchange and storage happen inside that flow's goroutine, which then
 // emits the existing authorization_event on the session SSE stream.
 func (s *Server) mcpOAuthCallback(c echo.Context) error {
-	q := c.QueryParams()
+	q, err := url.ParseQuery(c.Request().URL.RawQuery)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid query string")
+	}
 	state := q.Get("state")
 	if state == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing state query parameter")
@@ -152,11 +156,25 @@ func (s *Server) mcpOAuthCallback(c echo.Context) error {
 	if code == "" && errStr == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing both code and error query parameters")
 	}
+	issValues, hasIss := q["iss"]
+	if hasIss && len(issValues) != 1 {
+		return echo.NewHTTPError(http.StatusBadRequest, "multiple iss query parameters")
+	}
+	var iss string
+	if hasIss {
+		iss = issValues[0]
+	}
 
-	err := mcp.DeliverPendingOAuthCallback(state, mcp.PendingOAuthCallback{
-		Code:    code,
-		Error:   errStr,
-		ErrDesc: errDesc,
+	deliver := s.deliverOAuthCallback
+	if deliver == nil {
+		deliver = mcp.DeliverPendingOAuthCallback
+	}
+	err = deliver(state, mcp.PendingOAuthCallback{
+		Code:      code,
+		Error:     errStr,
+		ErrDesc:   errDesc,
+		Issuer:    iss,
+		HasIssuer: hasIss,
 	})
 	if errors.Is(err, mcp.ErrPendingOAuthNoWaiter) {
 		return echo.NewHTTPError(http.StatusNotFound, "no pending OAuth flow for the given state")

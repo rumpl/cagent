@@ -75,6 +75,11 @@ type protectedResourceMetadata struct {
 }
 
 func (o *oauth) getAuthorizationServerMetadata(ctx context.Context, authServerURL string) (*AuthorizationServerMetadata, error) {
+	expectedIssuer, _, err := oauthflow.ExpectedIssuerFromURL(authServerURL)
+	if err != nil {
+		return nil, err
+	}
+
 	candidates, err := metadataDiscoveryURLs(authServerURL)
 	if err != nil {
 		return nil, err
@@ -85,14 +90,14 @@ func (o *oauth) getAuthorizationServerMetadata(ctx context.Context, authServerUR
 	// issuer URL" forms come after for compatibility with the many auth
 	// servers that ship that way.
 	//
-	// A 200 with a decodable body wins. The candidates are best-effort
-	// guesses about where metadata might live, so a non-200 on any one of
-	// them must not short-circuit the probe — we keep trying. Only after
-	// every candidate has failed do we decide what to do: if everyone
-	// 404'd we fall back to default metadata (matching the legacy
+	// A 200 with a decodable body and a matching issuer wins. The candidates
+	// are best-effort guesses about where metadata might live, so a non-200
+	// on any one of them must not short-circuit the probe — we keep trying.
+	// Only after every candidate has failed do we decide what to do: if
+	// everyone 404'd we fall back to default metadata (matching the legacy
 	// behaviour); if at least one candidate returned a non-404 status or a
-	// transport/decode error, we surface that so a misconfigured auth
-	// server doesn't get papered over.
+	// transport/decode/validation error, we surface that so a misconfigured
+	// auth server doesn't get papered over.
 	var (
 		notableErr    error
 		notableStatus int
@@ -101,7 +106,11 @@ func (o *oauth) getAuthorizationServerMetadata(ctx context.Context, authServerUR
 	for _, u := range candidates {
 		metadata, status, err := o.fetchAuthorizationServerMetadata(ctx, u)
 		if metadata != nil {
-			return validateAndFillDefaults(metadata, authServerURL), nil
+			validated, valErr := validateAndFillDefaults(metadata, expectedIssuer)
+			if valErr == nil {
+				return validated, nil
+			}
+			err = valErr
 		}
 		switch {
 		case err != nil:
@@ -129,7 +138,7 @@ func (o *oauth) getAuthorizationServerMetadata(ctx context.Context, authServerUR
 
 	slog.DebugContext(ctx, "All metadata discovery URLs returned 404, returning default metadata",
 		"authServerURL", sanitizeURLForLog(authServerURL))
-	return createDefaultMetadata(authServerURL), nil
+	return createDefaultMetadata(expectedIssuer), nil
 }
 
 // fetchAuthorizationServerMetadata GETs a single discovery URL. Returns
@@ -199,7 +208,7 @@ func metadataDiscoveryURLs(authServerURL string) ([]string, error) {
 		return nil, fmt.Errorf("authorization server URL %q must not contain a query or fragment", authServerURL)
 	}
 	origin := parsed.Scheme + "://" + parsed.Host
-	path := strings.TrimSuffix(parsed.Path, "/")
+	path := strings.TrimSuffix(parsed.EscapedPath(), "/")
 
 	// No path: spec-compliant and append forms are identical.
 	if path == "" {
@@ -218,8 +227,10 @@ func metadataDiscoveryURLs(authServerURL string) ([]string, error) {
 }
 
 // validateAndFillDefaults validates required fields and fills in defaults
-func validateAndFillDefaults(metadata *AuthorizationServerMetadata, authServerURL string) *AuthorizationServerMetadata {
-	metadata.Issuer = cmp.Or(metadata.Issuer, authServerURL)
+func validateAndFillDefaults(metadata *AuthorizationServerMetadata, expectedIssuer string) (*AuthorizationServerMetadata, error) {
+	if err := oauthflow.ValidateDiscoveryIssuer(metadata.Issuer, expectedIssuer); err != nil {
+		return nil, err
+	}
 	if len(metadata.ResponseTypesSupported) == 0 {
 		metadata.ResponseTypesSupported = []string{"code"}
 	}
@@ -239,20 +250,22 @@ func validateAndFillDefaults(metadata *AuthorizationServerMetadata, authServerUR
 		metadata.RevocationEndpointAuthMethodsSupported = []string{"client_secret_basic"}
 	}
 
-	metadata.AuthorizationEndpoint = cmp.Or(metadata.AuthorizationEndpoint, authServerURL+"/authorize")
-	metadata.TokenEndpoint = cmp.Or(metadata.TokenEndpoint, authServerURL+"/token")
+	base := strings.TrimSuffix(expectedIssuer, "/")
+	metadata.AuthorizationEndpoint = cmp.Or(metadata.AuthorizationEndpoint, base+"/authorize")
+	metadata.TokenEndpoint = cmp.Or(metadata.TokenEndpoint, base+"/token")
 	// Do NOT fabricate a registration_endpoint — if the server doesn't
 	// advertise one, dynamic client registration is not supported.
 
-	return metadata
+	return metadata, nil
 }
 
 // createDefaultMetadata creates minimal metadata when discovery fails
-func createDefaultMetadata(authServerURL string) *AuthorizationServerMetadata {
+func createDefaultMetadata(expectedIssuer string) *AuthorizationServerMetadata {
+	base := strings.TrimSuffix(expectedIssuer, "/")
 	return &AuthorizationServerMetadata{
-		Issuer:                                 authServerURL,
-		AuthorizationEndpoint:                  authServerURL + "/authorize",
-		TokenEndpoint:                          authServerURL + "/token",
+		Issuer:                                 expectedIssuer,
+		AuthorizationEndpoint:                  base + "/authorize",
+		TokenEndpoint:                          base + "/token",
 		ResponseTypesSupported:                 []string{"code"},
 		ResponseModesSupported:                 []string{"query", "fragment"},
 		GrantTypesSupported:                    []string{"authorization_code"},
@@ -1341,7 +1354,12 @@ func (t *oauthTransport) handleManagedOAuthFlow(ctx context.Context, authServer,
 		span.AddEvent("oauth.step", trace.WithAttributes(attribute.String("cagent.oauth.step", "request_authorization_code")))
 
 		prepared = true
-		return AuthorizationRequest{URL: authURL, State: state}, nil
+		return AuthorizationRequest{
+			URL:            authURL,
+			State:          state,
+			ExpectedIssuer: authServerMetadata.Issuer,
+			RequireIssuer:  authServerMetadata.AuthorizationResponseIssParameterSupported,
+		}, nil
 	})
 	if err != nil {
 		if !prepared {
@@ -1703,6 +1721,14 @@ func (t *oauthTransport) handleUnmanagedOAuthFlow(ctx context.Context, authServe
 		// flow will be brought up to date by the authorization_event
 		// emitted via oauthSuccess() below.
 		elicCancel()
+		if err := oauthflow.ValidateAuthorizationResponseIssuer(
+			authServerMetadata.Issuer,
+			authServerMetadata.AuthorizationResponseIssParameterSupported,
+			cb.Issuer,
+			cb.HasIssuer || cb.Issuer != "",
+		); err != nil {
+			return err
+		}
 		if cb.Error != "" {
 			msg := cb.Error
 			if cb.ErrDesc != "" {
@@ -1826,6 +1852,23 @@ func (t *oauthTransport) consumeUnmanagedElicitationReply(
 	}
 	if subtle.ConstantTimeCompare([]byte(state), []byte(expectedState)) != 1 {
 		return nil, errors.New("state mismatch in elicitation reply")
+	}
+	var iss string
+	rawIss, hasIss := content["iss"]
+	if hasIss {
+		var ok bool
+		iss, ok = rawIss.(string)
+		if !ok {
+			return nil, errors.New("authorization response iss parameter must be a string")
+		}
+	}
+	if err := oauthflow.ValidateAuthorizationResponseIssuer(
+		authServerMetadata.Issuer,
+		authServerMetadata.AuthorizationResponseIssParameterSupported,
+		iss,
+		hasIss,
+	); err != nil {
+		return nil, err
 	}
 	return t.exchangeAuthorizationCode(ctx, code, authServerMetadata, pkceVerifier, clientID, clientSecret, redirectURI, resourceIndicator, authMethod)
 }
