@@ -90,7 +90,11 @@ miss the outcome should fall back to `GetTask`.
 - Once 64 updates are waiting for a task's webhook, new intermediate updates
   are dropped. Final updates (completed, failed, canceled, rejected,
   input-required, auth-required) are still queued and evict the oldest
-  intermediate one, so the queue may grow past 64 when final updates pile up.
+  intermediate one, so a queue may grow past 64 when final updates pile up.
+  Across all pending queues, serialized payloads are capped at 16 MiB:
+  intermediate updates that would exceed the cap are dropped, and a final
+  update evicts the oldest intermediate updates (starting with its own queue)
+  to make room, or is dropped if it still cannot fit.
 - Pending updates live in memory. On shutdown the server waits up to 5 seconds
   for them, then drops the rest; they are not replayed after a restart.
 - Only `307` and `308` redirects within the registered origin (same scheme,
